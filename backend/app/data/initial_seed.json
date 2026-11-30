@@ -11,7 +11,7 @@
       "query": "query getProduct($id: String!, $market: MarketType!) {\n  product(id: $id, market: $market) {\n    applicationDescription\n    productGroup { name }\n    specifications { description value }\n    id\n    partNumber\n    crossReferences {\n      brand {\n        name\n      }\n      partNumber\n    }\n    vehicles {\n      brand\n      name\n      model\n      engineName\n      engineConfiguration\n      startYear\n      endYear\n      note\n      only\n      restriction\n    }\n    images {\n      imageUrl\n    }\n  }\n}",
       "login_required": 1,
       "username": " original.garantialins@gmail.com",
-      "password": " Or!ginal1080",
+      "password": "Original1080#",
       "url_login": "https://bff.catalogofraga.com.br/gateway/auth/login",
       "pasta_pdf": null,
       "mapeamento": null
@@ -43,7 +43,7 @@
       "query": "query getProduct($id: String!, $market: MarketType!) {\n  product(id: $id, market: $market) {\n    applicationDescription\n    productGroup { name }\n    specifications { description value }\n    id\n    partNumber\n    crossReferences {\n      brand {\n        name\n      }\n      partNumber\n    }\n    vehicles {\n      brand\n      name\n      model\n      engineName\n      engineConfiguration\n      startYear\n      endYear\n      note\n      only\n      restriction\n    }\n    images {\n      imageUrl\n    }\n  }\n}",
       "login_required": 1,
       "username": "original.garantialins@gmail.com",
-      "password": "Or!ginal1080",
+      "password": "Original1080#",
       "url_login": null,
       "pasta_pdf": null,
       "mapeamento": "{}"
@@ -427,7 +427,7 @@
       "query": "query getProduct($id: String!, $market: MarketType!) {\n  product(id: $id, market: $market) {\n    applicationDescription\n    productGroup { name }\n    specifications { description value }\n    id\n    partNumber\n    crossReferences {\n      brand { name }\n      partNumber\n    }\n    vehicles {\n      brand\n      name\n      model\n      engineName\n      engineConfiguration\n      startYear\n      endYear\n      note\n    }\n    images {\n      imageUrl\n    }\n  }\n}",
       "login_required": 1,
       "username": "original.garantialins@gmail.com",
-      "password": " Or!ginal1080",
+      "password": "Original1080#",
       "url_login": null,
       "pasta_pdf": null,
       "mapeamento": "{}"
@@ -443,7 +443,7 @@
       "query": "query getProduct($id: String!, $market: MarketType!) {\n  product(id: $id, market: $market) {\n    applicationDescription\n    productGroup { name }\n    specifications { description value }\n    id\n    partNumber\n    images {\n      imageUrl\n      category\n    }\n    crossReferences {\n      brand { name }\n      partNumber\n    }\n    vehicles {\n      brand\n      name\n      startYear\n      endYear\n      note\n      only\n      restriction\n    }\n  }\n}",
       "login_required": 1,
       "username": "original.garantialins@gmail.com",
-      "password": " Or!ginal1080",
+      "password": "Original1080#",
       "url_login": null,
       "pasta_pdf": null,
       "mapeamento": "{\n  \"marca\": \"brand\",\n  \"veiculo\": \"name\",\n  \"motor\": \"engineName\",\n  \"ano_inicio\": \"startYear\",\n  \"imagem\": \"images\"\n}"
@@ -763,7 +763,7 @@
       "query": "query getProduct($id: String!, $market: MarketType!) {\n  product(id: $id, market: $market) {\n    applicationDescription\n    productGroup { name }\n    specifications { description value }\n    id\n    partNumber\n    crossReferences {\n      brand { name }\n      partNumber\n    }\n    vehicles {\n      brand\n      name\n      model\n      engineName\n      engineConfiguration\n      startYear\n      endYear\n      note\n    }\n    images {\n      imageUrl\n    }\n  }\n}",
       "login_required": 1,
       "username": "original.garantialins@gmail.com",
-      "password": "Or!ginal1080",
+      "password": "Original1080#",
       "url_login": null,
       "pasta_pdf": null,
       "mapeamento": "{}"
@@ -1003,7 +1003,7 @@
       "query": "query getProduct($id: String!, $market: MarketType!) {\n  product(id: $id, market: $market) {\n    applicationDescription\n    productGroup { name }\n    specifications { description value }\n    id\n    partNumber\n    crossReferences {\n      brand { name }\n      partNumber\n    }\n    vehicles {\n      brand\n      name\n      model\n      engineName\n      engineConfiguration\n      startYear\n      endYear\n      note\n    }\n    images {\n      imageUrl\n    }\n  }\n}",
       "login_required": 1,
       "username": "original.garantialins@gmail.com",
-      "password": "Or!ginal1080",
+      "password": "Original1080#",
       "url_login": null,
       "pasta_pdf": null,
       "mapeamento": "{\n  \"marca\": \"brand\",\n  \"veiculo\": \"name\",\n  \"motor\": \"engineName\",\n  \"ano_inicio\": \"startYear\",\n  \"imagem\": \"images\"\n}"
