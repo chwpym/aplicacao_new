@@ -173,7 +173,7 @@ class HipperFreiosProvider(BaseProvider):
                     "posicao": eixo,
                     "codigo": codigo,
                     "descricao_produto": produto,
-                    "observacao": "",
+                    "observacao": detalhes.get("observacao", ""),
                     "imagem": imagem_high_res or img_fallback,
                     "imagens": imagens_detalhe,
                     "referencias": referencias_compartilhadas,
@@ -231,9 +231,41 @@ class HipperFreiosProvider(BaseProvider):
                 img_path = re.sub(r'^\.?\/+', '/', src)
                 img_url = self.base_url + img_path
 
-            # 2. Referências de Montadora (OEM)
+            # 2. Referências de Montadora (OEM), Códigos da Concorrente e Observação
+            referencias_list = []
             ref_span = soup.find('span', class_='montadora-codigo')
-            referencias = ref_span.get_text(strip=True) if ref_span else ""
+            if ref_span:
+                oem_text = ref_span.get_text(strip=True)
+                if oem_text:
+                    referencias_list.append(oem_text)
+
+            observacoes_list = []
+            for topic in soup.find_all('div', class_='item-topic'):
+                title_span = topic.find('span', class_='title')
+                info_span = topic.find('span', class_='info')
+                if not title_span or not info_span:
+                    continue
+                title_text = title_span.get_text(strip=True).lower()
+                # Preserva quebras de linha (<br>) como separadores
+                itens = [
+                    line.strip()
+                    for line in info_span.get_text(separator='\n', strip=True).split('\n')
+                    if line.strip()
+                ]
+                if not itens:
+                    continue
+
+                if any(k in title_text for k in ("concorrente", "código", "codigo", "similar", "original", "oem")):
+                    for cod in itens:
+                        if cod not in referencias_list:
+                            referencias_list.append(cod)
+                elif "observa" in title_text:
+                    for obs in itens:
+                        if obs not in observacoes_list:
+                            observacoes_list.append(obs)
+
+            referencias = ", ".join(referencias_list)
+            observacao = " | ".join(observacoes_list)
             
             # 3. Medidas Técnicas
             medidas = {}
@@ -263,6 +295,7 @@ class HipperFreiosProvider(BaseProvider):
             return {
                 "imagem": img_url,
                 "referencias": referencias,
+                "observacao": observacao,
                 "medidas": medidas,
                 "desenho": desenho_url
             }
