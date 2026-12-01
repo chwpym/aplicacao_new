@@ -232,12 +232,18 @@ class HipperFreiosProvider(BaseProvider):
                 img_url = self.base_url + img_path
 
             # 2. Referências de Montadora (OEM), Códigos da Concorrente e Observação
+            # O frontend (TableReferencesBar / clipboard.ts) EXIGE o formato "MARCA: CODIGO"
+            # para exibir na barra acima da tabela e no bloco REFERÊNCIA DE SIMILARES.
             referencias_list = []
             ref_span = soup.find('span', class_='montadora-codigo')
             if ref_span:
-                oem_text = ref_span.get_text(strip=True)
-                if oem_text:
-                    referencias_list.append(oem_text)
+                oem_raw = ref_span.get_text(strip=True).lstrip('-').strip()
+                for part in re.split(r'[/,;]+', oem_raw):
+                    cod = part.strip()
+                    if cod:
+                        entry = f"ORIGINAL: {cod}"
+                        if entry not in referencias_list:
+                            referencias_list.append(entry)
 
             observacoes_list = []
             for topic in soup.find_all('div', class_='item-topic'):
@@ -256,15 +262,20 @@ class HipperFreiosProvider(BaseProvider):
                     continue
 
                 if any(k in title_text for k in ("concorrente", "código", "codigo", "similar", "original", "oem")):
-                    for cod in itens:
-                        if cod not in referencias_list:
-                            referencias_list.append(cod)
+                    prefix = "ORIGINAL" if any(k in title_text for k in ("original", "oem")) else "CONCORRENTE"
+                    for raw_cod in itens:
+                        for part in re.split(r'[/,;]+', raw_cod.lstrip('-').strip()):
+                            cod = part.strip()
+                            if cod:
+                                entry = f"{prefix}: {cod}"
+                                if entry not in referencias_list:
+                                    referencias_list.append(entry)
                 elif "observa" in title_text:
                     for obs in itens:
                         if obs not in observacoes_list:
                             observacoes_list.append(obs)
 
-            referencias = ", ".join(referencias_list)
+            referencias = " | ".join(referencias_list)
             observacao = " | ".join(observacoes_list)
             
             # 3. Medidas Técnicas
