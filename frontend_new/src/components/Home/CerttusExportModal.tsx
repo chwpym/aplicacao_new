@@ -3,8 +3,8 @@ import { X, FileSpreadsheet, Car, PackageCheck, Download } from "lucide-react";
 import {
   buildCerttusRows,
   exportCerttusRows,
-  CerttusExportMode,
-  CerttusRowData,
+  type CerttusExportMode,
+  type CerttusRowData,
 } from "../../utils/certtusExport";
 
 interface CerttusExportModalProps {
