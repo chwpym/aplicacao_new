@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { X, FileSpreadsheet, Car, PackageCheck, Download } from "lucide-react";
 import {
   buildCerttusRows,
@@ -105,9 +106,9 @@ export const CerttusExportModal: React.FC<CerttusExportModalProps> = ({
 
   const isVehiclesOnly = mode === "somente_veiculos";
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-6"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3 sm:p-6"
       onClick={onClose}
     >
       <div
@@ -404,6 +405,7 @@ export const CerttusExportModal: React.FC<CerttusExportModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
