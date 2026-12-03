@@ -263,17 +263,77 @@ function extractYear(raw: any): string | number | undefined {
 }
 
 // ============================================================
-// FUNÇÃO PRINCIPAL DE EXPORTAÇÃO
+// TIPOS E FUNÇÕES PRINCIPAIS DE EXPORTAÇÃO
 // ============================================================
 
+export type CerttusExportMode = "completo" | "somente_veiculos";
+
+export interface CerttusRowData {
+  selected: boolean;
+  codigoFabricante: string;
+  marca: string;
+  modelo: string;
+  versao: string;
+  potenciaMotor: string;
+  mesInicio: string;
+  anoInicio: string;
+  mesFim: string;
+  anoFim: string;
+  combustivel: string;
+  codigoNomeMotor: string;
+  abs: string;
+  direcao: string;
+  arCondicionado: string;
+  transmissao: string;
+  localizacao: string;
+  lado: string;
+  aplicacao: string;
+  ecommerce: string;
+}
+
 /**
- * Gera e baixa um arquivo Excel no layout de importação do Certtus.
- * 
- * @param displayResults - Resultados de busca processados (array de SearchResult)
- * @param partId - Código da peça buscada (será usado como Código Fabricante)
+ * Converte os resultados de busca em linhas editáveis no formato Certtus.
  */
-export const exportToCerttus = (displayResults: any[], partId: string) => {
-  if (displayResults.length === 0) return;
+export const buildCerttusRows = (displayResults: any[], partId: string): CerttusRowData[] => {
+  return displayResults.map((res: any) => {
+    const anoInicio = extractYear(res.ano_inicio);
+    const anoFim = extractYear(res.ano_fim);
+
+    return {
+      selected: true,
+      codigoFabricante: partId || "",
+      marca: (res.veiculo || "").toUpperCase().trim(),
+      modelo: (res.modelo || "").toUpperCase().trim(),
+      versao: (res.versao || "").toUpperCase().trim(),
+      potenciaMotor: res.motor ? res.motor.toUpperCase().trim() : "TODOS",
+      mesInicio: "",
+      anoInicio: anoInicio !== undefined ? String(anoInicio) : "",
+      mesFim: "",
+      anoFim: anoFim !== undefined ? String(anoFim) : "",
+      combustivel: mapCombustivel(res.combustivel),
+      codigoNomeMotor: (res.configuracao_motor || "").toUpperCase().trim(),
+      abs: detectAbs(res),
+      direcao: detectDirecao(res),
+      arCondicionado: detectArCondicionado(res),
+      transmissao: detectTransmissao(res),
+      localizacao: mapPosicao(res.posicao),
+      lado: mapLado(res.lado),
+      aplicacao: buildAplicacao(res),
+      ecommerce: "",
+    };
+  });
+};
+
+/**
+ * Gera e baixa o arquivo Excel Certtus a partir de linhas já editadas/selecionadas.
+ */
+export const exportCerttusRows = (
+  rowsData: CerttusRowData[],
+  mode: CerttusExportMode,
+  partId: string
+) => {
+  const selectedRows = rowsData.filter((r) => r.selected);
+  if (selectedRows.length === 0) return;
 
   // O Certtus possui duas linhas de cabeçalho
   const headerRow1 = [
@@ -306,31 +366,32 @@ export const exportToCerttus = (displayResults: any[], partId: string) => {
     "Informações para E-commerce" // S
   ];
 
-  // Monta cada linha no formato Certtus
-  const rows = displayResults.map((res: any) => {
-    const anoInicio = extractYear(res.ano_inicio);
-    const anoFim = extractYear(res.ano_fim);
+  const isVehiclesOnly = mode === "somente_veiculos";
+
+  const rows = selectedRows.map((r) => {
+    const anoIniNum = extractYear(r.anoInicio);
+    const anoFimNum = extractYear(r.anoFim);
 
     return [
-      partId || "",                              // A - Código Fabricante
-      (res.veiculo || "").toUpperCase().trim(),   // B - Marca (montadora)
-      (res.modelo || "").toUpperCase().trim(),    // C - Modelo
-      (res.versao || "").toUpperCase().trim(),    // D - Versão
-      res.motor ? res.motor.toUpperCase().trim() : "TODOS", // E - Potência/Motor (obrigatório no Certtus)
-      "",                                         // F - Mês Inicial (catálogos não trazem)
-      anoInicio ?? "",                             // G - Ano Inicial
-      "",                                         // H - Mês Final
-      anoFim ?? "",                                // I - Ano Final
-      mapCombustivel(res.combustivel),            // J - Combustível
-      (res.configuracao_motor || "").toUpperCase().trim(), // K - Código/Nome Motor
-      detectAbs(res),                             // L - ABS
-      detectDirecao(res),                         // M - Direção Hidráulica
-      detectArCondicionado(res),                  // N - Ar Condicionado
-      detectTransmissao(res),                     // O - Transmissão
-      mapPosicao(res.posicao),                    // P - Localização
-      mapLado(res.lado),                          // Q - Lado
-      buildAplicacao(res),                        // R - Aplicação
-      "",                                         // S - E-commerce (futuro)
+      isVehiclesOnly ? "" : r.codigoFabricante.trim(),     // A - Código Fabricante
+      r.marca.toUpperCase().trim(),                        // B - Marca
+      r.modelo.toUpperCase().trim(),                       // C - Modelo
+      r.versao.toUpperCase().trim(),                       // D - Versão
+      r.potenciaMotor.toUpperCase().trim() || "TODOS",     // E - Potência/Motor
+      r.mesInicio.trim(),                                  // F - Mês Inicial
+      anoIniNum ?? "",                                     // G - Ano Inicial
+      r.mesFim.trim(),                                     // H - Mês Final
+      anoFimNum ?? "",                                     // I - Ano Final
+      r.combustivel.toUpperCase().trim(),                  // J - Combustível
+      r.codigoNomeMotor.toUpperCase().trim(),              // K - Código/Nome Motor
+      isVehiclesOnly ? "" : r.abs.toUpperCase().trim(),            // L - ABS
+      isVehiclesOnly ? "" : r.direcao.toUpperCase().trim(),        // M - Direção Hidráulica
+      isVehiclesOnly ? "" : r.arCondicionado.toUpperCase().trim(), // N - Ar Condicionado
+      isVehiclesOnly ? "" : r.transmissao.toUpperCase().trim(),    // O - Transmissão
+      isVehiclesOnly ? "" : r.localizacao.toUpperCase().trim(),    // P - Localização
+      isVehiclesOnly ? "" : r.lado.toUpperCase().trim(),           // Q - Lado
+      isVehiclesOnly ? "" : r.aplicacao.trim(),                    // R - Aplicação
+      isVehiclesOnly ? "" : r.ecommerce.trim(),                    // S - E-commerce
     ];
   });
 
@@ -364,6 +425,24 @@ export const exportToCerttus = (displayResults: any[], partId: string) => {
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Importação Certtus");
 
-  const filename = `certtus_${partId || "peca"}_${new Date().toISOString().split("T")[0]}.xlsx`;
+  const prefix = isVehiclesOnly ? "certtus_veiculos" : "certtus";
+  const filename = `${prefix}_${partId || "peca"}_${new Date().toISOString().split("T")[0]}.xlsx`;
   XLSX.writeFile(workbook, filename);
+};
+
+/**
+ * Gera e baixa um arquivo Excel no layout de importação do Certtus.
+ * 
+ * @param displayResults - Resultados de busca processados (array de SearchResult)
+ * @param partId - Código da peça buscada (será usado como Código Fabricante)
+ * @param mode - "completo" (padrão) ou "somente_veiculos"
+ */
+export const exportToCerttus = (
+  displayResults: any[],
+  partId: string,
+  mode: CerttusExportMode = "completo"
+) => {
+  if (displayResults.length === 0) return;
+  const rowsData = buildCerttusRows(displayResults, partId);
+  exportCerttusRows(rowsData, mode, partId);
 };

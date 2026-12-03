@@ -2,8 +2,8 @@ import React, { useState, useEffect } from "react";
 import { FichaTecnicaModal } from "./FichaTecnicaModal";
 import { ImageGalleryModal } from "./ImageGalleryModal";
 import { MercadoLivreModal } from "./MercadoLivreModal";
+import { CerttusExportModal } from "./CerttusExportModal";
 import { exportToExcel, exportToPdf } from "../../utils/exportUtils";
-import { exportToCerttus } from "../../utils/certtusExport";
 import { API_BASE_URL } from "../../services/api";
 import {
   TableToolbar,
@@ -74,6 +74,7 @@ export const DataTable: React.FC<DataTableProps> = ({
 
   const [mlModalOpen, setMlModalOpen] = useState(false);
   const [mlCleanMode, setMlCleanMode] = useState(false);
+  const [certtusModalOpen, setCerttusModalOpen] = useState(false);
 
   const actualErpFont = fontOption === "custom" ? customFont : fontOption;
 
@@ -83,6 +84,7 @@ export const DataTable: React.FC<DataTableProps> = ({
       setFichaModalOpen(false);
       setGalleryOpen(false);
       setMlModalOpen(false);
+      setCerttusModalOpen(false);
     }
   }, [results.length]);
 
@@ -122,7 +124,7 @@ export const DataTable: React.FC<DataTableProps> = ({
   };
 
   const handleExportCerttus = () => {
-    exportToCerttus(displayResults, partId);
+    setCerttusModalOpen(true);
   };
 
   const changePageWithTransition = (newPage: number) => {
@@ -220,6 +222,13 @@ export const DataTable: React.FC<DataTableProps> = ({
         partId={partId}
         uniqueReferences={uniqueReferences}
         cleanMode={mlCleanMode}
+      />
+
+      <CerttusExportModal
+        isOpen={certtusModalOpen}
+        onClose={() => setCerttusModalOpen(false)}
+        displayResults={displayResults}
+        partId={partId}
       />
     </div>
   );
