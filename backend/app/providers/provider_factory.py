@@ -96,6 +96,10 @@ def get_provider(config_model):
     elif config["tipo"] == "sampel":
         from app.providers.sampel_provider import SampelProvider
         return SampelProvider(config)
+
+    elif config["tipo"] == "sampel_web":
+        from app.providers.sampel_web_provider import SampelWebProvider
+        return SampelWebProvider(config)
         
     elif config["tipo"] == "tcchicotes":
         from app.providers.tcchicotes_provider import TcChicotesProvider

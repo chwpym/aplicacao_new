@@ -345,6 +345,12 @@ export const copyToClipboard = (
         r.marca?.toUpperCase() === "VW ORIGINAL",
       "FICHA TÉCNICA (VW REPARADOR)"
     );
+    printFicha(
+      r =>
+        r.provedor?.toUpperCase().includes("SAMPEL") ||
+        r.marca?.toUpperCase() === "SAMPEL",
+      "FICHA TÉCNICA (SAMPEL)"
+    );
   };
 
   if (uniqueCodigos.length > 1) {
