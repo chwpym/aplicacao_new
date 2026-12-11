@@ -68,6 +68,7 @@ const API_OPTIONS = [
     { id: 'multiqualita', label: 'Multiqualità' },
     { id: 'autafastar', label: 'Autafastar' },
     { id: 'reparadorvw', label: 'VW Reparador' },
+    { id: 'sampel_web', label: 'Sampel (Site Oficial)' },
     { id: 'native', label: 'Nativo' }
 ].sort((a, b) => a.label.localeCompare(b.label));
 

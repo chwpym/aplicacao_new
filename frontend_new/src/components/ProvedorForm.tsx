@@ -482,6 +482,7 @@ const ProvedorForm: React.FC<ProvedorFormProps> = ({
                 <option value="viemar">Viemar (Nativo)</option>
                 <option value="cofap">Cofap / Monroe (Fraga)</option>
                 <option value="sampel">Sampel (Busca na Rede)</option>
+                <option value="sampel_web">Sampel Site Oficial (Nativo)</option>
                 <option value="tubacabos">Tuba Cabos (Busca na Rede)</option>
                 <option value="tcchicotes">TC Chicotes (Busca na Rede)</option>
                 <option value="bosch">Bosch (Nativo)</option>
