@@ -282,6 +282,15 @@ const ProvedorForm: React.FC<ProvedorFormProps> = ({
             next.query = "";
             next.login_required = false;
             next.mapeamento = "{}";
+          } else if (value === "heliar") {
+            if (isUrlDefaultOrEmpty) {
+              next.url =
+                "https://raw.githubusercontent.com/chwpym/aplicacao_new/main/backend/app/data/heliar_catalog.json";
+            }
+            next.headers = "{}";
+            next.query = "";
+            next.login_required = false;
+            next.mapeamento = "{}";
           }
         }
 
@@ -486,11 +495,13 @@ const ProvedorForm: React.FC<ProvedorFormProps> = ({
                 <option value="tubacabos">Tuba Cabos (Busca na Rede)</option>
                 <option value="tcchicotes">TC Chicotes (Busca na Rede)</option>
                 <option value="bosch">Bosch (Nativo)</option>
+                <option value="bortec">Bortec (Nativo)</option>
                 <option value="mte_thomson">MTE Thomson (Nativo)</option>
                 <option value="tecfil">Tecfil (Nativo)</option>
                 <option value="ima">IMA (Nativo)</option>
                 <option value="tsa">TSA (Nativo)</option>
                 <option value="dayco">Dayco (Nativo)</option>
+                <option value="heliar">Heliar (Nativo)</option>
                 <option value="hipper_freios">Hipper Freios (Nativo)</option>
                 <option value="japanparts">Japanparts (Nativo)</option>
                 <option value="nakata">Nakata (Nativo)</option>
@@ -582,6 +593,7 @@ const ProvedorForm: React.FC<ProvedorFormProps> = ({
             formData.tipo === "notus" ||
             formData.tipo === "nakata" ||
             formData.tipo === "reparadorvw" ||
+            formData.tipo === "bortec" ||
             formData.tipo === "native") && (
               <div className="p-4 bg-primary/5 border border-primary/20 rounded-xl flex items-start gap-4">
                 <RefreshCcw className="text-primary mt-1 shrink-0" size={20} />

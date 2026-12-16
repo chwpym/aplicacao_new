@@ -161,5 +161,13 @@ def get_provider(config_model):
         from app.providers.reparadorvw_provider import ReparadorVwProvider
         return ReparadorVwProvider(config)
 
+    elif config["tipo"] == "bortec":
+        from app.providers.bortec_provider import BortecProvider
+        return BortecProvider(config)
+
+    elif config["tipo"] == "heliar":
+        from app.providers.heliar_provider import HeliarProvider
+        return HeliarProvider(config)
+
     return None
 

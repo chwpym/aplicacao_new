@@ -351,6 +351,18 @@ export const copyToClipboard = (
         r.marca?.toUpperCase() === "SAMPEL",
       "FICHA TÉCNICA (SAMPEL)"
     );
+    printFicha(
+      r =>
+        r.provedor?.toUpperCase().includes("BORTEC") ||
+        r.marca?.toUpperCase() === "BORTEC",
+      "FICHA TÉCNICA (BORTEC)"
+    );
+    printFicha(
+      r =>
+        r.provedor?.toUpperCase().includes("HELIAR") ||
+        r.marca?.toUpperCase() === "HELIAR",
+      "FICHA TÉCNICA (HELIAR)"
+    );
   };
 
   if (uniqueCodigos.length > 1) {

@@ -1039,6 +1039,38 @@
       "username": null,
       "url_login": null,
       "mapeamento": null
+    },
+    {
+      "nome": "BORTEC",
+      "slug": "bortec",
+      "tipo": "bortec",
+      "headers": "{}",
+      "login_required": false,
+      "password": null,
+      "pasta_pdf": null,
+      "url": "https://bortec.com.br/catalogo/",
+      "id": 76,
+      "ativo": true,
+      "query": null,
+      "username": null,
+      "url_login": null,
+      "mapeamento": null
+    },
+    {
+      "nome": "HELIAR",
+      "slug": null,
+      "tipo": "heliar",
+      "headers": "{}",
+      "login_required": false,
+      "password": "",
+      "pasta_pdf": null,
+      "url": "https://raw.githubusercontent.com/chwpym/aplicacao_new/main/backend/app/data/heliar_catalog.json",
+      "id": 77,
+      "ativo": true,
+      "query": "",
+      "username": "",
+      "url_login": null,
+      "mapeamento": "{}"
     }
   ],
   "siglas": [
