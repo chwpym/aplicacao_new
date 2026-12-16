@@ -36,6 +36,7 @@ Esta skill documenta a arquitetura central do **Catalogo V4 (Gerenciador de Peç
 - **Nome do Sistema:** Catalogo V4 / Gerenciador de Peças.
 - **Estética:** Premium, Dark Mode, Toasts Globais para feedback, Modais Customizados (ConfirmModal) para ações críticas.
 - **Feedback:** Nunca usar `alert()` ou `confirm()` nativos do navegador. Utilizar sempre o sistema de `toast` e `ConfirmModal`.
+- **Modais e Overlays (`createPortal`):** Todo modal ou overlay (especialmente quando acionado de dentro de containers com `overflow-hidden`, `backdrop-blur` ou `transform`, como `DataTable`) **DEVE** ser renderizado via `createPortal(..., document.body)` do `react-dom` com `z-[9999]`, para nunca ficar preso ou recortado dentro do container pai.
 
 ## Workflow de Alteração
 1. **Problema Específico:** Resolver no arquivo do provedor (`{nome}_provider.py`).
