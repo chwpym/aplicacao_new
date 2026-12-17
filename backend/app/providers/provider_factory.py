@@ -7,12 +7,16 @@ from app.providers.bosch_provider import BoschProvider
 from app.providers.autoexperts_provider import AutoExpertsProvider
 from app.providers.mte_thomson_provider import MteThomsonProvider
 from app.providers.notus_provider import NotusProvider
+from app.utils.credentials import resolve_provider_credentials
 
 
 def get_provider(config_model):
     """
     Retorna uma instância do provedor correto baseada no banco de dados.
+    Credenciais são resolvidas automaticamente via variáveis de ambiente (PROV_<SLUG>_* ou ${VAR}).
     """
+    resolved_username, resolved_password = resolve_provider_credentials(config_model)
+
     config = {
         "id": config_model.id,
         "nome": config_model.nome,
@@ -20,8 +24,8 @@ def get_provider(config_model):
         "query": config_model.query,
         "headers": json.loads(config_model.headers) if config_model.headers else {},
         "login_required": config_model.login_required,
-        "username": config_model.username,
-        "password": config_model.password,
+        "username": resolved_username,
+        "password": resolved_password,
         "tipo": config_model.tipo,
         "mapeamento": config_model.mapeamento,
     }
