@@ -9,6 +9,7 @@ class IndisaWebProvider(BaseProvider):
 
     def __init__(self, config):
         self.config = config
+        self.last_error = None
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -20,6 +21,7 @@ class IndisaWebProvider(BaseProvider):
         1. Tenta URL direta /catalogo/{code}/ (mais rápido, sem login)
         2. Se falhar, usa endpoint de busca com cookie de autenticação
         """
+        self.last_error = None
         cookies = {"LgCatalogo": "d4882042e060f8cf0b26b059835aa6bd"}
 
         async with httpx.AsyncClient(
@@ -85,8 +87,26 @@ class IndisaWebProvider(BaseProvider):
                 detail_soup = BeautifulSoup(detail_resp.text, "html.parser")
                 return self._parse_produto(detail_soup, part_id)
 
+            except httpx.TimeoutException:
+                print(f"[INDISA WEB] Timeout ao buscar {part_id}.")
+                self.last_error = {
+                    "code": "timeout",
+                    "message": "Tempo limite esgotado (timeout) ao consultar o site da Indisa.",
+                }
+                return []
+            except httpx.RequestError as e:
+                print(f"[INDISA WEB] Erro de conexão ao buscar {part_id}: {e}")
+                self.last_error = {
+                    "code": "network_error",
+                    "message": "Não foi possível conectar ao site da Indisa (fora do ar ou bloqueado).",
+                }
+                return []
             except Exception as e:
                 print(f"[INDISA WEB] Erro ao buscar {part_id}: {e}")
+                self.last_error = {
+                    "code": "provider_error",
+                    "message": f"Erro ao processar resposta do catálogo Indisa Web: {e}",
+                }
                 return []
 
     # ─────────────────────────────────────────────────────────────
@@ -246,11 +266,18 @@ class IndisaWebProvider(BaseProvider):
             if len(a_parts) > 1:
                 ano_fim = a_parts[1].strip()
 
-            # Normaliza anos curtos ex 03 -> 2003
-            if len(ano_ini) == 2:
-                ano_ini = f"19{ano_ini}" if int(ano_ini) > 50 else f"20{ano_ini}"
-            if ano_fim and len(ano_fim) == 2:
-                ano_fim = f"19{ano_fim}" if int(ano_fim) > 50 else f"20{ano_fim}"
+            # Normaliza anos curtos ex 03 -> 2003; valores não numéricos (ex: '..', '...') viram ""
+            if ano_ini.isdigit():
+                if len(ano_ini) == 2:
+                    ano_ini = f"19{ano_ini}" if int(ano_ini) > 50 else f"20{ano_ini}"
+            else:
+                ano_ini = ""
+
+            if ano_fim.isdigit():
+                if len(ano_fim) == 2:
+                    ano_fim = f"19{ano_fim}" if int(ano_fim) > 50 else f"20{ano_fim}"
+            else:
+                ano_fim = ""
 
         return {
             "montadora": marca,
