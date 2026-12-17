@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { SearchSection } from "../components/Home/SearchSection";
 import { FilterSection } from "../components/Home/FilterSection";
 import { DataTable } from "../components/Home/DataTable";
+import { ProviderAlertsBanner } from "../components/Home/ProviderAlertsBanner";
 import { useCatalog } from "../hooks/useCatalog";
 import AlertModal from "../components/AlertModal";
 
@@ -40,6 +41,8 @@ const Home = () => {
     cancelSearch,
     alertConfig,
     setAlertConfig,
+    providerWarnings,
+    dismissProviderWarnings,
     searchProgress,
   } = useCatalog();
 
@@ -91,6 +94,11 @@ const Home = () => {
         setSelectedCodigo={setSelectedCodigo}
       />
       
+      <ProviderAlertsBanner
+        warnings={providerWarnings}
+        onDismiss={dismissProviderWarnings}
+      />
+
       <DataTable
         results={results}
         displayResults={displayResults}

@@ -24,9 +24,18 @@ class CofapProvider(GraphQLProvider):
         """
         Sobrescreve a busca para capturar referências cruzadas e imagens detalhadas.
         """
+        self.last_error = None
         async with httpx.AsyncClient(timeout=30.0) as client:
             request_headers = self.headers.copy() if self.headers else {}
             if self.config.get("login_required"):
+                missing_vars = self.config.get("_missing_env_vars") or []
+                if missing_vars:
+                    self._set_error(
+                        "missing_env",
+                        f"Variável de ambiente não configurada no servidor: {', '.join(missing_vars)}. Cadastre em Environment no Render (ou em backend/.env).",
+                    )
+                    return []
+
                 # Mock de provedor para o auth_service
                 from app.models import models
 
@@ -42,6 +51,15 @@ class CofapProvider(GraphQLProvider):
                 if auth_data:
                     request_headers["Authorization"] = f"Bearer {auth_data}"
                     print(f"[{self.config['nome']}] Login realizado via Bearer Token.")
+                else:
+                    auth_err = auth_service.get_last_error(self.config.get("id", 0))
+                    if auth_err:
+                        self._set_error(auth_err["code"], auth_err["message"])
+                    else:
+                        self._set_error(
+                            "auth_failed",
+                            "Login obrigatório falhou. Verifique e-mail e senha do provedor.",
+                        )
 
             # 1. Discovery
             uuid_alvo = id_peca

@@ -15,7 +15,10 @@ def get_provider(config_model):
     Retorna uma instância do provedor correto baseada no banco de dados.
     Credenciais são resolvidas automaticamente via variáveis de ambiente (PROV_<SLUG>_* ou ${VAR}).
     """
-    resolved_username, resolved_password = resolve_provider_credentials(config_model)
+    missing_env_vars = []
+    resolved_username, resolved_password = resolve_provider_credentials(
+        config_model, missing_out=missing_env_vars
+    )
 
     config = {
         "id": config_model.id,
@@ -28,6 +31,7 @@ def get_provider(config_model):
         "password": resolved_password,
         "tipo": config_model.tipo,
         "mapeamento": config_model.mapeamento,
+        "_missing_env_vars": missing_env_vars,
     }
 
     if config["tipo"] == "graphql":
