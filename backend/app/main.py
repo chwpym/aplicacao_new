@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+import app.utils.credentials  # Carrega backend/.env no startup (local) sem sobrescrever variáveis do Render
 from app.database import engine, Base, SessionLocal
 from app.models import models
 from app.db_seed import auto_seed_db

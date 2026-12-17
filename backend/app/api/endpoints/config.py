@@ -40,6 +40,11 @@ def update_provedor(provedor_id: int, provedor: schemas.ProvedorCreate, db: Sess
     
     db.commit()
     db.refresh(db_provedor)
+
+    # Invalida cache de token JWT caso credenciais/configurações do provedor tenham mudado
+    from app.services.auth_service import auth_service
+    auth_service.invalidate_cache(provedor_id)
+
     return db_provedor
 
 # --- CRUD Siglas ---
