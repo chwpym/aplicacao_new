@@ -28,7 +28,9 @@ def normalize_provider_env_key(slug_or_name: Optional[str]) -> str:
     return key
 
 
-def resolve_env_placeholder(value: Optional[str], provider_name: str = "") -> Optional[str]:
+def resolve_env_placeholder(
+    value: Optional[str], provider_name: str = "", missing_out: Optional[list] = None
+) -> Optional[str]:
     """
     Resolve referências no formato ${NOME_VARIAVEL} usando variáveis de ambiente.
     Se o valor não contiver placeholder, retorna o texto original (com .strip()).
@@ -53,6 +55,10 @@ def resolve_env_placeholder(value: Optional[str], provider_name: str = "") -> Op
     resolved = _PLACEHOLDER_PATTERN.sub(_replace, text).strip()
 
     if missing_vars:
+        if missing_out is not None:
+            for v in missing_vars:
+                if v not in missing_out:
+                    missing_out.append(v)
         label = f"[{provider_name}] " if provider_name else ""
         print(
             f"[Credentials] {label}AVISO: Variável(is) de ambiente não definida(s): {', '.join(missing_vars)}. "
@@ -62,7 +68,9 @@ def resolve_env_placeholder(value: Optional[str], provider_name: str = "") -> Op
     return resolved
 
 
-def resolve_provider_credentials(config_model) -> Tuple[Optional[str], Optional[str]]:
+def resolve_provider_credentials(
+    config_model, missing_out: Optional[list] = None
+) -> Tuple[Optional[str], Optional[str]]:
     """
     Resolve username e password de qualquer provedor com 3 níveis de prioridade:
       1. Override individual no ambiente: PROV_<SLUG>_USERNAME / PROV_<SLUG>_PASSWORD
@@ -82,11 +90,11 @@ def resolve_provider_credentials(config_model) -> Tuple[Optional[str], Optional[
     if env_override_user and env_override_user.strip():
         resolved_user = env_override_user.strip()
     else:
-        resolved_user = resolve_env_placeholder(raw_user, provider_name)
+        resolved_user = resolve_env_placeholder(raw_user, provider_name, missing_out=missing_out)
 
     if env_override_pass and env_override_pass.strip():
         resolved_pass = env_override_pass.strip()
     else:
-        resolved_pass = resolve_env_placeholder(raw_pass, provider_name)
+        resolved_pass = resolve_env_placeholder(raw_pass, provider_name, missing_out=missing_out)
 
     return resolved_user, resolved_pass

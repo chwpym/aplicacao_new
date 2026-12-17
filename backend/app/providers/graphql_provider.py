@@ -14,6 +14,11 @@ class GraphQLProvider(BaseProvider):
         self.username = config.get("username")
         self.password = config.get("password")
         self.token = None  # Cache do token JWT
+        self.last_error = None  # Último erro estruturado {"code": str, "message": str}
+
+    def _set_error(self, code: str, message: str):
+        if not self.last_error:
+            self.last_error = {"code": code, "message": message}
 
     async def _get_auth_token(self):
         """Usa o auth_service para obter o token de acesso."""
@@ -57,6 +62,10 @@ class GraphQLProvider(BaseProvider):
                 if "errors" in data and str(data["errors"]).find("UAN-402") != -1:
                     print(f"[{self.config['nome']}] ALERTA CRÍTICO: Token expirado (UAN-402) no discovery! Invalidando cache para renovar.")
                     auth_service.invalidate_cache(self.config.get("id", -1))
+                    self._set_error(
+                        "unauthorized",
+                        "Acesso não autorizado pelo catálogo (UAN-402). Verifique as credenciais ou variáveis de ambiente.",
+                    )
                     return None
                 
                 nodes = data.get("data", {}).get("catalogSearch", {}).get("nodes", [])
@@ -65,10 +74,26 @@ class GraphQLProvider(BaseProvider):
             elif response.status_code in [401, 403]:
                 print(f"[{self.config['nome']}] ALERTA CRÍTICO: HTTP {response.status_code} no discovery! Invalidando cache para renovar.")
                 auth_service.invalidate_cache(self.config.get("id", -1))
+                self._set_error(
+                    "unauthorized",
+                    f"Acesso negado pelo catálogo (HTTP {response.status_code}). Verifique as credenciais do provedor.",
+                )
+            elif response.status_code >= 500:
+                self._set_error(
+                    "server_error",
+                    f"Servidor do catálogo instável ou fora do ar (HTTP {response.status_code}).",
+                )
                 
+            return None
+        except httpx.TimeoutException:
+            self._set_error("timeout", "Tempo limite esgotado (timeout) ao consultar o catálogo.")
+            return None
+        except httpx.RequestError as e:
+            self._set_error("network_error", f"Falha de conexão com o catálogo: {e}")
             return None
         except Exception as e:
             print(f"Erro na descoberta de UUID ({self.config['nome']}): {e}")
+            self._set_error("provider_error", f"Erro ao consultar o catálogo: {e}")
             return None
 
     async def search_product_ids(self, client, code: str, headers: dict, take_limit: int) -> list:
@@ -99,6 +124,10 @@ class GraphQLProvider(BaseProvider):
                 if "errors" in data and str(data["errors"]).find("UAN-402") != -1:
                     print(f"[{self.config['nome']}] ALERTA CRÍTICO: Token expirado (UAN-402) no discovery múltiplo! Invalidando cache para renovar.")
                     auth_service.invalidate_cache(self.config.get("id", -1))
+                    self._set_error(
+                        "unauthorized",
+                        "Acesso não autorizado pelo catálogo (UAN-402). Verifique as credenciais ou variáveis de ambiente.",
+                    )
                     return []
                 
                 nodes = data.get("data", {}).get("catalogSearch", {}).get("nodes", [])
@@ -111,10 +140,26 @@ class GraphQLProvider(BaseProvider):
             elif response.status_code in [401, 403]:
                 print(f"[{self.config['nome']}] ALERTA CRÍTICO: HTTP {response.status_code} no discovery múltiplo! Invalidando cache para renovar.")
                 auth_service.invalidate_cache(self.config.get("id", -1))
+                self._set_error(
+                    "unauthorized",
+                    f"Acesso negado pelo catálogo (HTTP {response.status_code}). Verifique as credenciais do provedor.",
+                )
+            elif response.status_code >= 500:
+                self._set_error(
+                    "server_error",
+                    f"Servidor do catálogo instável ou fora do ar (HTTP {response.status_code}).",
+                )
                 
+            return []
+        except httpx.TimeoutException:
+            self._set_error("timeout", "Tempo limite esgotado (timeout) ao consultar o catálogo.")
+            return []
+        except httpx.RequestError as e:
+            self._set_error("network_error", f"Falha de conexão com o catálogo: {e}")
             return []
         except Exception as e:
             print(f"Erro na descoberta de múltiplos UUIDs ({self.config['nome']}): {e}")
+            self._set_error("provider_error", f"Erro ao consultar o catálogo: {e}")
             return []
 
     async def buscar(self, id_peca: str):
@@ -123,6 +168,7 @@ class GraphQLProvider(BaseProvider):
         1. Discovery (Código -> UUID)
         2. Retrieval (UUID -> Aplicações)
         """
+        self.last_error = None
         async with httpx.AsyncClient(timeout=30.0) as client:
             # Inicializa os headers
             request_headers = {
@@ -132,6 +178,14 @@ class GraphQLProvider(BaseProvider):
             }
 
             if self.login_required:
+                missing_vars = self.config.get("_missing_env_vars") or []
+                if missing_vars:
+                    self._set_error(
+                        "missing_env",
+                        f"Variável de ambiente não configurada no servidor: {', '.join(missing_vars)}. Cadastre em Environment no Render (ou em backend/.env).",
+                    )
+                    return []
+
                 auth_data = await self._get_auth_token()
                 if auth_data:
                     # Se for Authomix, o retorno contém KEYCLOAK (cookies)
@@ -144,6 +198,14 @@ class GraphQLProvider(BaseProvider):
                             f"[{self.config['nome']}] Login realizado via Bearer Token."
                         )
                 else:
+                    auth_err = auth_service.get_last_error(self.config.get("id", 0))
+                    if auth_err:
+                        self._set_error(auth_err["code"], auth_err["message"])
+                    else:
+                        self._set_error(
+                            "auth_failed",
+                            "Login obrigatório falhou. Verifique e-mail e senha do provedor.",
+                        )
                     print(
                         f"[{self.config['nome']}] ALERTA: Login Requerido, mas falhou. Tentando busca sem credenciais..."
                     )

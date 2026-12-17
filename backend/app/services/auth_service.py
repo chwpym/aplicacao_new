@@ -5,12 +5,24 @@ import re
 import json
 import time
 import base64
+import html
 from app.models import models
 
 
 class AuthService:
     def __init__(self):
         self.cache = {}  # Dict[provedor_id, token_data]
+        self.last_errors: Dict[int, dict] = {}  # Dict[provedor_id, {"code": str, "message": str}]
+
+    def get_last_error(self, provedor_id: int) -> Optional[dict]:
+        """Retorna o último erro de autenticação registrado para o provedor."""
+        return self.last_errors.get(provedor_id)
+
+    def _set_error(self, provedor_id: int, code: str, message: str):
+        self.last_errors[provedor_id] = {"code": code, "message": message}
+
+    def _clear_error(self, provedor_id: int):
+        self.last_errors.pop(provedor_id, None)
 
     def _get_jwt_exp(self, token: str) -> Optional[int]:
         """
@@ -107,9 +119,15 @@ class AuthService:
         """
         username = provedor.username.strip() if provedor.username else ""
         password = provedor.password.strip() if provedor.password else ""
+        self._clear_error(provedor.id)
 
         if not username or not password:
             print(f"[{provedor.nome}] Login requerido mas credenciais não fornecidas.")
+            self._set_error(
+                provedor.id,
+                "missing_credentials",
+                "Credenciais de login ausentes. Verifique e-mail/senha no provedor ou as variáveis de ambiente no servidor.",
+            )
             return None
 
         # Headers de navegador real
@@ -157,6 +175,11 @@ class AuthService:
                     print(
                         f"[{provedor.nome}] Erro ao carregar página de login ({resp.status_code})"
                     )
+                    self._set_error(
+                        provedor.id,
+                        "auth_unavailable",
+                        f"Portal de login indisponível no momento (HTTP {resp.status_code}).",
+                    )
                     return None
 
                 # Extrair action e campos
@@ -164,6 +187,11 @@ class AuthService:
                 action_match = re.search(r'action="([^"]+)"', resp.text)
                 if not action_match:
                     print(f"[{provedor.nome}] Action não encontrado.")
+                    self._set_error(
+                        provedor.id,
+                        "auth_unavailable",
+                        "Formulário de login não encontrado (o portal pode ter alterado a tela de acesso ou o realm está desativado).",
+                    )
                     return None
 
                 auth_url = action_match.group(1).replace("&amp;", "&")
@@ -216,17 +244,72 @@ class AuthService:
                             "exp": exp,
                             "created_at": time.time(),
                         }
+                        self._clear_error(provedor.id)
                         exp_info = f", expira em {int(exp - time.time())}s" if exp else ""
                         print(f"[{provedor.nome}] Sucesso! Token obtido (cat_{brand}){exp_info}.")
                         return access_token
+                    else:
+                        self._set_error(
+                            provedor.id,
+                            "auth_token_failed",
+                            f"Login aceito, mas falhou ao obter token de acesso (HTTP {resp_token.status_code}).",
+                        )
+                        return None
+
+                # Extrai mensagem amigável do HTML do Keycloak quando o login é recusado
+                keycloak_msg = ""
+                err_matches = re.findall(
+                    r'class="[^"]*(?:error|alert|feedback)[^"]*"[^>]*>(.*?)<',
+                    resp_post.text,
+                    re.S | re.I,
+                )
+                for raw_err in err_matches:
+                    cleaned = html.unescape(re.sub(r"\s+", " ", raw_err)).strip()
+                    if cleaned and len(cleaned) > 3:
+                        keycloak_msg = cleaned
+                        break
+
+                if keycloak_msg:
+                    self._set_error(
+                        provedor.id,
+                        "auth_failed",
+                        f"Falha de login: {keycloak_msg}",
+                    )
+                else:
+                    self._set_error(
+                        provedor.id,
+                        "auth_failed",
+                        f"Falha de autenticação (HTTP {resp_post.status_code}). Verifique e-mail e senha.",
+                    )
 
                 print(
-                    f"[{provedor.nome}] Falha no login (Status: {resp_post.status_code})"
+                    f"[{provedor.nome}] Falha no login (Status: {resp_post.status_code}) {keycloak_msg}"
                 )
                 return None
 
+            except httpx.TimeoutException:
+                print(f"[{provedor.nome}] Timeout durante login Keycloak.")
+                self._set_error(
+                    provedor.id,
+                    "timeout",
+                    "Tempo limite esgotado ao conectar no servidor de login do catálogo.",
+                )
+                return None
+            except httpx.RequestError as e:
+                print(f"[{provedor.nome}] Erro de rede durante login: {e}")
+                self._set_error(
+                    provedor.id,
+                    "network_error",
+                    "Não foi possível conectar ao servidor de login do catálogo (fora do ar ou bloqueado).",
+                )
+                return None
             except Exception as e:
                 print(f"[{provedor.nome}] Erro inesperado: {e}")
+                self._set_error(
+                    provedor.id,
+                    "auth_error",
+                    f"Erro inesperado ao autenticar: {e}",
+                )
                 return None
 
 

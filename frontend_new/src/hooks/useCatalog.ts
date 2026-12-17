@@ -5,6 +5,25 @@ import { generateUniqueReferences, copyToClipboard as performCopy, copySimilares
 import { copyToClipboardTable } from "../utils/clipboardTable";
 
 import { toast } from "../utils/toast";
+import type { ProviderWarning } from "../components/Home/ProviderAlertsBanner";
+
+// Decodifica header Base64 UTF-8 X-Provider-Warnings enviado pelo backend
+const parseProviderWarnings = (headers: any): ProviderWarning[] => {
+  try {
+    const raw =
+      headers?.["x-provider-warnings"] ||
+      headers?.["X-Provider-Warnings"] ||
+      (typeof headers?.get === "function" ? headers.get("x-provider-warnings") : null);
+    if (!raw) return [];
+    const binary = atob(raw);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    const decoded = new TextDecoder("utf-8").decode(bytes);
+    const parsed = JSON.parse(decoded);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
 
 
 // Cache em memória de sessão: impede que fetchProvedores e loadUserPreferences
@@ -27,6 +46,7 @@ export const useCatalog = () => {
   const [selectedProvedor, setSelectedProvedor] = useState<number | "">("");
   const [agrupar, setAgrupar] = useState(true);
   const [alertConfig, setAlertConfig] = useState<{isOpen: boolean, title: string, message: string, type: 'warning'|'info'|'danger'}>({isOpen: false, title: '', message: '', type: 'warning'});
+  const [providerWarnings, setProviderWarnings] = useState<ProviderWarning[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
   const defaultFields: Record<string, boolean> = {
     marca: true,
@@ -195,6 +215,7 @@ export const useCatalog = () => {
     abortControllerRef.current = controller;
 
     setResults([]);
+    setProviderWarnings([]);
     setFilterText("");
     setCurrentPage(1);
     setLoading(true);
@@ -210,6 +231,10 @@ export const useCatalog = () => {
           { signal: controller.signal }
         );
         setSearchProgress({ total: 1, current: 1 });
+        const warnings = parseProviderWarnings(response.headers);
+        if (warnings.length > 0) {
+          setProviderWarnings(warnings);
+        }
         const cleanedData = response.data.map((r: any) => ({
           ...r,
           marca: r.marca && r.marca.trim() ? r.marca : (r.provedor || p?.nome || "---").toUpperCase()
@@ -245,6 +270,14 @@ export const useCatalog = () => {
                 agrupar,
                 { signal: controller.signal }
               );
+              const warnings = parseProviderWarnings(response.headers);
+              if (warnings.length > 0) {
+                setProviderWarnings((prev) => {
+                  const existingKeys = new Set(prev.map((w) => w.provedor));
+                  const fresh = warnings.filter((w) => !existingKeys.has(w.provedor));
+                  return fresh.length > 0 ? [...prev, ...fresh] : prev;
+                });
+              }
               if (response.data && response.data.length > 0) {
                 const cleanedData = response.data.map((r: any) => ({
                   ...r,
@@ -261,6 +294,19 @@ export const useCatalog = () => {
             } catch (err: any) {
               if (err.name !== 'AbortError' && err.name !== 'CanceledError') {
                 console.error(`Erro ao buscar no provedor ${p.nome}:`, err);
+                const provName = (p.nome || "PROVEDOR").toUpperCase();
+                setProviderWarnings((prev) => {
+                  if (prev.some((w) => w.provedor === provName)) return prev;
+                  return [
+                    ...prev,
+                    {
+                      provedor_id: p.id,
+                      provedor: provName,
+                      code: "network_error",
+                      message: err?.response?.data?.detail || "Falha de comunicação com o servidor ao consultar este provedor.",
+                    },
+                  ];
+                });
               }
             } finally {
               completed++;
@@ -456,12 +502,15 @@ export const useCatalog = () => {
 
   const clearResults = () => {
     setResults([]);
+    setProviderWarnings([]);
     setPartId("");
     setFilterText("");
     setCurrentPage(1);
     // Devolve o foco ao campo de busca após limpar
     setTimeout(() => searchInputRef.current?.focus(), 0);
   };
+
+  const dismissProviderWarnings = () => setProviderWarnings([]);
 
   const downloadAllImages = async () => {
     const imagesToDownload: { url: string; name: string }[] = [];
@@ -585,6 +634,8 @@ export const useCatalog = () => {
     totalPages,
     alertConfig,
     setAlertConfig,
+    providerWarnings,
+    dismissProviderWarnings,
     handleSearch,
     getFieldLabel,
     copyToClipboard,

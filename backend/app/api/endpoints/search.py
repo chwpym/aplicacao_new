@@ -1,11 +1,24 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services import search_service
 from app.models import schemas
 from typing import List
+import base64
+import json
 
 router = APIRouter(prefix="/search", tags=["Busca"])
+
+
+def _attach_warnings_header(response: Response, warnings: list[dict]):
+    """Codifica avisos dos provedores em Base64 UTF-8 no header X-Provider-Warnings."""
+    if not warnings:
+        return
+    encoded = base64.b64encode(
+        json.dumps(warnings, ensure_ascii=False).encode("utf-8")
+    ).decode("ascii")
+    response.headers["Access-Control-Expose-Headers"] = "X-Provider-Warnings"
+    response.headers["X-Provider-Warnings"] = encoded
 
 
 @router.get("/proxy/image")
@@ -168,6 +181,7 @@ async def download_images_zip(
 @router.get("/{id_peca:path}", response_model=List[schemas.SearchResult])
 async def buscar_peca(
     id_peca: str,
+    response: Response,
     provedores: str = None,
     agrupar: bool = True,
     db: Session = Depends(get_db),
@@ -177,9 +191,10 @@ async def buscar_peca(
     """
     try:
         provedor_ids = [int(i) for i in provedores.split(",")] if provedores else None
-        resultados = await search_service.buscar_em_todos(
+        resultados, warnings = await search_service.buscar_em_todos_com_avisos(
             id_peca, db, provedor_ids, agrupar=agrupar
         )
+        _attach_warnings_header(response, warnings)
         return resultados
     except Exception as e:
         print(f"ERRO NA BUSCA: {e}")
@@ -204,7 +219,7 @@ async def buscar_detalhes_peca(
 
 
 @router.post("/test", response_model=List[schemas.SearchResult])
-async def testar_provedor(request: schemas.TestSearchRequest):
+async def testar_provedor(request: schemas.TestSearchRequest, response: Response):
     """
     Testa uma configuração de provedor volátil (sem salvar no banco).
     """
@@ -234,6 +249,19 @@ async def testar_provedor(request: schemas.TestSearchRequest):
             )
 
         resultados = await provider.buscar(request.id_peca)
+        last_err = getattr(provider, "last_error", None)
+        if last_err and not resultados:
+            _attach_warnings_header(
+                response,
+                [
+                    {
+                        "provedor_id": 0,
+                        "provedor": (request.config.nome or "TESTE").strip().upper(),
+                        "code": last_err.get("code", "provider_error"),
+                        "message": last_err.get("message", "Falha ao testar provedor."),
+                    }
+                ],
+            )
         return resultados
     except Exception as e:
         print(f"ERRO NO TESTE: {e}")

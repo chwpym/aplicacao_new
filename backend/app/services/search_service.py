@@ -2,6 +2,7 @@ import asyncio
 import json
 import threading
 import time
+import httpx
 from sqlalchemy.orm import Session
 from app.models import models
 from app.providers import provider_factory
@@ -45,13 +46,79 @@ def _get_text_rules_cached(db: Session) -> tuple[dict, dict]:
         return _cached_siglas_map, _cached_remover_map
 
 
+async def _executar_provedor_seguro(provider, p_db, id_peca: str) -> tuple[list, dict | None]:
+    """
+    Executa provider.buscar(id_peca) capturando timeouts, falhas de rede,
+    exceções inesperadas e erros estruturados (provider.last_error).
+    """
+    p_nome = (p_db.nome or "").strip().upper()
+    try:
+        res = await provider.buscar(id_peca)
+        res = res if isinstance(res, list) else []
+        last_err = getattr(provider, "last_error", None)
+        if last_err and not res:
+            return [], {
+                "provedor_id": p_db.id,
+                "provedor": p_nome,
+                "code": last_err.get("code", "provider_error"),
+                "message": last_err.get("message", "Falha ao consultar o provedor."),
+            }
+        # Mesmo se o provedor não tem login_required, checa se faltou env var declarada
+        missing_vars = (getattr(provider, "config", None) or {}).get("_missing_env_vars") or []
+        if missing_vars and not res:
+            return [], {
+                "provedor_id": p_db.id,
+                "provedor": p_nome,
+                "code": "missing_env",
+                "message": f"Variável de ambiente não configurada no servidor: {', '.join(missing_vars)}.",
+            }
+        return res, None
+    except (httpx.TimeoutException, asyncio.TimeoutError):
+        print(f"[{p_nome}] Timeout na busca por {id_peca}.")
+        return [], {
+            "provedor_id": p_db.id,
+            "provedor": p_nome,
+            "code": "timeout",
+            "message": "Tempo limite esgotado (timeout) — o servidor do catálogo demorou demais para responder.",
+        }
+    except httpx.RequestError as e:
+        print(f"[{p_nome}] Erro de conexão na busca por {id_peca}: {e}")
+        return [], {
+            "provedor_id": p_db.id,
+            "provedor": p_nome,
+            "code": "network_error",
+            "message": "Não foi possível conectar ao servidor do catálogo (fora do ar ou bloqueado).",
+        }
+    except Exception as e:
+        print(f"[{p_nome}] Erro inesperado na busca por {id_peca}: {e}")
+        return [], {
+            "provedor_id": p_db.id,
+            "provedor": p_nome,
+            "code": "provider_error",
+            "message": f"Erro ao consultar o provedor: {e}",
+        }
+
+
 async def buscar_em_todos(
     id_peca: str, db: Session, provedor_ids: list[int] = None, agrupar: bool = True
 ):
     """
-    Orquestra a busca em múltiplos provedores com suporte a cache.
+    Orquestra a busca em múltiplos provedores (mantém assinatura legada retornando apenas resultados).
+    """
+    resultados, _ = await buscar_em_todos_com_avisos(
+        id_peca, db, provedor_ids, agrupar=agrupar
+    )
+    return resultados
+
+
+async def buscar_em_todos_com_avisos(
+    id_peca: str, db: Session, provedor_ids: list[int] = None, agrupar: bool = True
+) -> tuple[list, list[dict]]:
+    """
+    Orquestra a busca em múltiplos provedores com suporte a cache e retorna (resultados, warnings).
     """
     start_time = time.time()
+    warnings: list[dict] = []
     
     # [PLACEHOLDER] Registro de Auditoria SaaS: Logar quem buscou o quê
     # LogEvent(user_id=None, action="search", query=id_peca, providers=provedor_ids)
@@ -74,27 +141,29 @@ async def buscar_em_todos(
 
         provedores_db = query.all()
 
-        # 3. Dispara buscas em paralelo
-        tasks = []
+        # 3. Dispara buscas em paralelo com captura segura de avisos
+        exec_items = []
         for p_db in provedores_db:
             provider = provider_factory.get_provider(p_db)
             if provider:
-                tasks.append(provider.buscar(id_peca))
+                exec_items.append((p_db, _executar_provedor_seguro(provider, p_db, id_peca)))
 
-        if not tasks:
-            return []
+        if not exec_items:
+            return [], []
 
-        raw_respostas = await asyncio.gather(*tasks)
+        resultados_pares = await asyncio.gather(*(coro for _, coro in exec_items))
 
-        # Injeta nome do provedor nos dados brutos para fallback de colunas
-        for i, resp in enumerate(raw_respostas):
-            if i < len(provedores_db):
-                p_nome = provedores_db[i].nome.upper()
-                for app in resp:
-                    app["provedor"] = p_nome
+        raw_respostas = []
+        for (p_db, _), (resp, warn) in zip(exec_items, resultados_pares):
+            if warn:
+                warnings.append(warn)
+            p_nome = (p_db.nome or "").strip().upper()
+            for app in resp:
+                app["provedor"] = p_nome
+            raw_respostas.append(resp)
 
-        # Salva dados brutos no cache (apenas se houver ao menos 1 resultado válido)
-        if any(raw_respostas):
+        # Salva dados brutos no cache (apenas se houver ao menos 1 resultado válido e nenhum erro)
+        if any(raw_respostas) and not warnings:
             cache_service.set(cache_key, raw_respostas)
 
     # 4. Carrega Siglas e Palavras para remover (Com cache em memória de 60s)
@@ -158,9 +227,9 @@ async def buscar_em_todos(
 
     # 6. Agrupamento por modelo/motor (Dinâmico)
     duration = time.time() - start_time
-    print(f"[METRICS] Busca por {id_peca} concluída em {duration:.2f}s com {len(todas_aplicacoes)} resultados.")
+    print(f"[METRICS] Busca por {id_peca} concluída em {duration:.2f}s com {len(todas_aplicacoes)} resultados e {len(warnings)} aviso(s).")
 
-    return _agrupar_por_veiculo(todas_aplicacoes)
+    return _agrupar_por_veiculo(todas_aplicacoes), warnings
 
 
 async def buscar_detalhes(db: Session, provedor_id: int, codigo_peca: str):
