@@ -29,18 +29,21 @@ class HipperFreiosProvider(BaseProvider):
             import asyncio
             loop = asyncio.get_event_loop()
             
-            def _fetch_search(param_name: str, param_value: str) -> str:
+            def _fetch_search(param_name: str, param_value: str) -> tuple[str, str, int]:
                 params = {param_name: param_value}
                 headers = {
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+                    "Referer": f"{self.base_url}/pt-br/produtos",
                 }
                 response = requests.get(self.search_url, params=params, headers=headers, timeout=15)
                 response.encoding = response.apparent_encoding # Detecta encoding (provavelmente latin-1 ou cp1252)
                 response.raise_for_status()
-                return response.text
+                return response.text, str(response.url), response.status_code
 
             # 1. Tenta primeiro pelo campo 'Código HF' (?cod=)
-            html = await loop.run_in_executor(None, _fetch_search, "cod", query)
+            html, final_url, status_code = await loop.run_in_executor(None, _fetch_search, "cod", query)
             soup = BeautifulSoup(html, 'html.parser')
             table = soup.find('table', class_='lista-tabela')
 
@@ -48,54 +51,67 @@ class HipperFreiosProvider(BaseProvider):
             if not table:
                 compact = re.sub(r"[\s\-]+", "", query).strip()
                 if compact and compact != query:
-                    html = await loop.run_in_executor(None, _fetch_search, "cod", compact)
+                    html, final_url, status_code = await loop.run_in_executor(None, _fetch_search, "cod", compact)
                     soup = BeautifulSoup(html, 'html.parser')
                     table = soup.find('table', class_='lista-tabela')
 
             # 3. Fallback: tenta pelo campo 'Procure por termo livre ou equivalente' (?termo=)
             if not table:
                 logger.info(f"[{self.config.get('nome')}] Sem resultados em ?cod={query}. Tentando fallback em ?termo={query}...")
-                html = await loop.run_in_executor(None, _fetch_search, "termo", query)
+                html, final_url, status_code = await loop.run_in_executor(None, _fetch_search, "termo", query)
                 soup = BeautifulSoup(html, 'html.parser')
                 table = soup.find('table', class_='lista-tabela')
 
             if not table:
-                logger.info(f"[{self.config.get('nome')}] Nenhum resultado encontrado para: {query}")
+                title_text = soup.title.get_text(strip=True) if soup.title else ""
+                html_lower = html.lower()
+                print(
+                    f"[HIPPER FREIOS] Sem tabela lista-tabela para '{query}' "
+                    f"(status={status_code}, url={final_url}, len={len(html)}, title={title_text!r})"
+                )
+                # Detecta se o site devolveu página de bloqueio/WAF/Geo-block em vez da busca normal
+                is_normal_page = ("hipper" in html_lower and ("encontramos" in html_lower or "produtos" in html_lower or "products" in html_lower))
+                if not is_normal_page or any(k in html_lower for k in ("captcha", "access denied", "blocked", "just a moment", "forbidden", "imunify")):
+                    self.last_error = {
+                        "code": "network_error",
+                        "message": f"O site da Hipper Freios bloqueou ou redirecionou a consulta a partir do servidor em nuvem (título: '{title_text or 'desconhecido'}').",
+                    }
                 return []
             
-            # --- MAPEAMENTO DINÂMICO DE COLUNAS ---
-            # Lê o header (th) para descobrir qual índice corresponde a qual campo.
-            # Isso torna o parser resiliente a tabelas com menos ou mais colunas
-            # (ex: "Cilindro Mestre" não tem coluna "Eixo", ficando com 7 colunas ao invés de 8).
+            # --- MAPEAMENTO DINÂMICO DE COLUNAS (PT-BR / EN / ES) ---
             header_row = table.find('tr')
             col_map = {}  # nome_normalizado -> indice
             if header_row:
-                headers = header_row.find_all(['th', 'td'])
-                for idx, th in enumerate(headers):
+                headers_cells = header_row.find_all(['th', 'td'])
+                for idx, th in enumerate(headers_cells):
                     nome = th.get_text(strip=True).upper()
-                    # Normaliza variações conhecidas para chaves estáveis
-                    if "MONTADORA" in nome:
+                    if any(k in nome for k in ("MONTADORA", "AUTOMAKER", "BRAND", "MARCA")):
                         col_map["montadora"] = idx
-                    elif nome in ("VEÍCULO", "VEICULO"):
+                    elif nome in ("VEÍCULO", "VEICULO", "VEHICLE", "VEHÍCULO", "VEHICULO", "MODELO", "MODEL"):
                         col_map["veiculo"] = idx
-                    elif "DETALHE" in nome or "MOTOR" in nome:
+                    elif any(k in nome for k in ("DETALHE", "MOTOR", "DETAIL", "ENGINE", "DETALLE")):
                         col_map["motor"] = idx
-                    elif "ANO" in nome:
+                    elif any(k in nome for k in ("ANO", "YEAR", "AÑO")):
                         col_map["ano"] = idx
-                    elif "PRODUTO" in nome:
+                    elif any(k in nome for k in ("PRODUTO", "PRODUCT", "PRODUCTO")):
                         col_map["produto"] = idx
-                    elif "EIXO" in nome:
+                    elif any(k in nome for k in ("EIXO", "AXLE", "EJE")):
                         col_map["eixo"] = idx
-                    elif nome in ("CÓDIGO", "CODIGO", "CÓD", "COD"):
+                    elif nome in ("CÓDIGO", "CODIGO", "CÓD", "COD", "CODE", "PART NUMBER", "REF"):
                         col_map["codigo"] = idx
-                    elif "IMAGEM" in nome or "IMG" in nome:
+                    elif any(k in nome for k in ("IMAGEM", "IMG", "IMAGE", "IMAGEN")):
                         col_map["imagem"] = idx
             
             logger.info(f"[{self.config.get('nome')}] Mapa de colunas detectado: {col_map} ({len(col_map)} campos)")
             
             # Precisa pelo menos saber onde está o código
             if "codigo" not in col_map:
-                logger.warning(f"[{self.config.get('nome')}] Coluna 'Código' não encontrada no header. Abortando.")
+                ths_debug = [th.get_text(strip=True) for th in (header_row.find_all(['th', 'td']) if header_row else [])]
+                print(f"[HIPPER FREIOS] Coluna 'Código' não encontrada no header: {ths_debug}")
+                self.last_error = {
+                    "code": "provider_error",
+                    "message": f"Layout da tabela da Hipper Freios não reconhecido (colunas recebidas: {', '.join(ths_debug) or 'nenhuma'}).",
+                }
                 return []
             
             # Helper seguro para extrair texto de uma coluna por nome
