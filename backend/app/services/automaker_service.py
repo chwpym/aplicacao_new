@@ -157,12 +157,20 @@ class AutomakerService:
             brand = self._model_to_brand[m_clean]
             return self.padronizar(brand), (mod_clean if mod_clean and mod_clean != m_clean else m_clean)
 
-        # Melhora: Tenta ver se a primeira palavra da montadora bruta é um modelo conhecido
-        # Ex: "COURIER ROCAM" -> "COURIER" -> FORD
+        # Melhora: Tenta ver se a primeira palavra da montadora bruta ou do modelo é um modelo conhecido
+        # Ex: "COURIER ROCAM" -> "COURIER" -> FORD | "C4 HATCH" -> "C4" -> CITROEN | "XSARA PICASSO" -> "XSARA" -> CITROEN
         m_parts = m_clean.split()
         if m_parts and m_parts[0] in self._model_to_brand:
             brand = self._model_to_brand[m_parts[0]]
             return self.padronizar(brand), mod_clean
+
+        mod_parts = mod_clean.split()
+        if len(mod_parts) >= 2:
+            two_words = " ".join(mod_parts[:2])
+            if two_words in self._model_to_brand:
+                return self.padronizar(self._model_to_brand[two_words]), mod_clean
+        if mod_parts and mod_parts[0] in self._model_to_brand:
+            return self.padronizar(self._model_to_brand[mod_parts[0]]), mod_clean
 
         # --- CAMADA 2: DUCKDB FALLBACK ---
         if self._connection:
@@ -201,9 +209,11 @@ class AutomakerService:
                 modelo_sem_marca = re.sub(r'^' + re.escape(brand) + r'\s+', '', mod_clean)
                 return self.padronizar(brand), modelo_sem_marca.strip()
 
-        # Fallback de emergência (Importado de synonyms.py - editável sem deploy)
+        # Fallback de emergência (Importado de synonyms.py - centralizado para todos os provedores)
         if mod_clean in KNOWN_MODELS_FALLBACK:
             return KNOWN_MODELS_FALLBACK[mod_clean], mod_clean
+        if mod_parts and mod_parts[0] in KNOWN_MODELS_FALLBACK:
+            return KNOWN_MODELS_FALLBACK[mod_parts[0]], mod_clean
 
         return self.padronizar(m_clean), mod_clean
 
