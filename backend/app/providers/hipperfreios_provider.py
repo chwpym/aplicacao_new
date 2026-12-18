@@ -11,13 +11,17 @@ class HipperFreiosProvider(BaseProvider):
     def __init__(self, config: Dict):
         super().__init__()
         self.config = config
+        self.last_error = None
         self.base_url = "https://www.hipperfreios.com.br"
         self.search_url = f"{self.base_url}/pt-br/produtos/busca"
 
     async def buscar(self, query: str) -> List[Dict]:
         """
-        Busca por código no catálogo da Hipper Freios.
+        Busca por código no catálogo da Hipper Freios com fallback automático:
+        1. Campo 'Código HF' (?cod=<query>)
+        2. Fallback 'Termo livre ou equivalente' (?termo=<query>) caso ?cod não encontre
         """
+        self.last_error = None
         logger.info(f"[{self.config.get('nome')}] Buscando por: {query}")
         
         try:
@@ -25,8 +29,8 @@ class HipperFreiosProvider(BaseProvider):
             import asyncio
             loop = asyncio.get_event_loop()
             
-            def _do_search():
-                params = {"cod": query}
+            def _fetch_search(param_name: str, param_value: str) -> str:
+                params = {param_name: param_value}
                 headers = {
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                 }
@@ -35,11 +39,26 @@ class HipperFreiosProvider(BaseProvider):
                 response.raise_for_status()
                 return response.text
 
-            html = await loop.run_in_executor(None, _do_search)
+            # 1. Tenta primeiro pelo campo 'Código HF' (?cod=)
+            html = await loop.run_in_executor(None, _fetch_search, "cod", query)
             soup = BeautifulSoup(html, 'html.parser')
-            
-            # Localiza a tabela de resultados
             table = soup.find('table', class_='lista-tabela')
+
+            # 2. Se não encontrou e houver espaços/hífens, tenta ?cod= limpo
+            if not table:
+                compact = re.sub(r"[\s\-]+", "", query).strip()
+                if compact and compact != query:
+                    html = await loop.run_in_executor(None, _fetch_search, "cod", compact)
+                    soup = BeautifulSoup(html, 'html.parser')
+                    table = soup.find('table', class_='lista-tabela')
+
+            # 3. Fallback: tenta pelo campo 'Procure por termo livre ou equivalente' (?termo=)
+            if not table:
+                logger.info(f"[{self.config.get('nome')}] Sem resultados em ?cod={query}. Tentando fallback em ?termo={query}...")
+                html = await loop.run_in_executor(None, _fetch_search, "termo", query)
+                soup = BeautifulSoup(html, 'html.parser')
+                table = soup.find('table', class_='lista-tabela')
+
             if not table:
                 logger.info(f"[{self.config.get('nome')}] Nenhum resultado encontrado para: {query}")
                 return []
@@ -186,8 +205,26 @@ class HipperFreiosProvider(BaseProvider):
                 
             return results
             
+        except requests.Timeout:
+            logger.error(f"[{self.config.get('nome')}] Timeout na busca por {query}")
+            self.last_error = {
+                "code": "timeout",
+                "message": "Tempo limite esgotado (timeout) ao consultar o site da Hipper Freios.",
+            }
+            return []
+        except requests.RequestException as e:
+            logger.error(f"[{self.config.get('nome')}] Erro de conexão na busca: {str(e)}")
+            self.last_error = {
+                "code": "network_error",
+                "message": f"Falha ao conectar ao site da Hipper Freios: {e}",
+            }
+            return []
         except Exception as e:
             logger.error(f"[{self.config.get('nome')}] Erro na busca: {str(e)}")
+            self.last_error = {
+                "code": "provider_error",
+                "message": f"Erro ao processar resposta da Hipper Freios: {e}",
+            }
             return []
 
     def _parse_anos(self, ano_raw: str):
