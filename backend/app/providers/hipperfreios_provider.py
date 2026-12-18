@@ -64,17 +64,39 @@ class HipperFreiosProvider(BaseProvider):
 
             if not table:
                 title_text = soup.title.get_text(strip=True) if soup.title else ""
+                title_lower = title_text.lower()
                 html_lower = html.lower()
                 print(
                     f"[HIPPER FREIOS] Sem tabela lista-tabela para '{query}' "
                     f"(status={status_code}, url={final_url}, len={len(html)}, title={title_text!r})"
                 )
-                # Detecta se o site devolveu página de bloqueio/WAF/Geo-block em vez da busca normal
-                is_normal_page = ("hipper" in html_lower and ("encontramos" in html_lower or "produtos" in html_lower or "products" in html_lower))
-                if not is_normal_page or any(k in html_lower for k in ("captcha", "access denied", "blocked", "just a moment", "forbidden", "imunify")):
+                # Detecta se o site devolveu desafio anti-bot/WAF (ex: "Um momento, por favor…")
+                # em vez da página real de busca da Hipper Freios
+                challenge_keywords = (
+                    "um momento",
+                    "just a moment",
+                    "captcha",
+                    "access denied",
+                    "blocked",
+                    "forbidden",
+                    "imunify",
+                    "cf-browser-verification",
+                    "checking your browser",
+                    "verificando seu navegador",
+                )
+                has_search_form = bool(soup.find("form", action=re.compile(r"/produtos/busca", re.I)))
+                is_challenge = (
+                    any(k in title_lower for k in challenge_keywords)
+                    or any(k in html_lower for k in challenge_keywords)
+                    or not has_search_form
+                )
+                if is_challenge:
                     self.last_error = {
                         "code": "network_error",
-                        "message": f"O site da Hipper Freios bloqueou ou redirecionou a consulta a partir do servidor em nuvem (título: '{title_text or 'desconhecido'}').",
+                        "message": (
+                            f"O site da Hipper Freios ativou verificação anti-bot ('{title_text or 'bloqueio WAF'}') "
+                            "para o servidor em nuvem (Render). Para consultar a Hipper Freios, utilize o sistema em modo local (localhost)."
+                        ),
                     }
                 return []
             
