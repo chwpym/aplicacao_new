@@ -428,8 +428,17 @@ class JahuProvider(BaseProvider):
                         refs_seen.add(key)
                         ref_str_parts.append(f"{lbl}: {cod_v}")
 
-                # Se for marca distribuída pela Jahu (ex: AXIOS: LT70139), preserva JAHU: <sku>
-                if is_outra_marca and cd_prod:
+                # Se for marca distribuída pela Jahu (ex: AXIOS: LT70139) OU se o usuário pesquisou
+                # por outro código que não seja o próprio código Jahu (ex: código original 90530731),
+                # inclui também `JAHU: <sku>` nas referências de similares.
+                id_peca_clean = re.sub(r"[^A-Z0-9]", "", id_peca.upper()).lstrip("0")
+                cd_prod_clean = re.sub(r"[^A-Z0-9]", "", cd_prod.upper()).lstrip("0")
+                ref_forn_clean = re.sub(r"[^A-Z0-9]", "", ref_forn.upper()).lstrip("0")
+                pesquisou_codigo_jahu = (
+                    not is_outra_marca
+                    and id_peca_clean in {c for c in (cd_prod_clean, ref_forn_clean) if c}
+                )
+                if cd_prod and (is_outra_marca or not pesquisou_codigo_jahu):
                     _add_ref("JAHU", cd_prod)
 
                 if ref_forn and brand_name:
