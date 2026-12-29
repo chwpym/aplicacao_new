@@ -1,106 +1,52 @@
 ---
 name: jahu-integration
-description: Diretrizes técnicas e padrões para integração de catálogos baseados na plataforma WMW e-commerce (Jahu Borrachas).
+description: Diretrizes técnicas e padrões para integração do catálogo Jahu Borrachas na plataforma Zydon/Next.js SSR (b2b2.jahu.com.br), com referência ao legado WMW preservado.
 ---
 
-# Jahu Borrachas (WMW) Integration Skill
+# Jahu Borrachas (Zydon / Next.js SSR) Integration Skill
 
-Este documento reúne o conhecimento técnico consolidado na integração do catálogo da **Jahu Borrachas** (plataforma B2B WMW). Ele serve como um guia didático para você aprender as técnicas avançadas de engenharia reversa aplicadas e replicá-las em futuros provedores que utilizem a mesma tecnologia de e-commerce.
+Este documento reúne o conhecimento técnico consolidado da integração nativa do catálogo da **Jahu Borrachas** (`https://b2b2.jahu.com.br`), migrado da antiga plataforma WMW (`b2b.jahu.com.br`) para a plataforma **Zydon** em **Next.js SSR**.
 
----
-
-## 1. Visão Geral da Plataforma WMW
-A plataforma de e-commerce da Jahu (`b2b.jahu.com.br`) opera através de endpoints REST assíncronos protegidos por controle de sessão. Para realizar qualquer requisição (mesmo pública) sem sofrer bloqueios do tipo `406 Sessão Expirada`, é mandatório seguir a arquitetura de Handshake de Sessão.
-
-### Fluxo de Comunicação:
-1. **Handshake (Login Público):** Disparar requisição para obter o cookie `JSESSIONID` e o parâmetro `sessionId`.
-2. **Busca por Termo:** Consultar a API de busca paginada para localizar o produto e sua chave primária (`cdProduto`).
-3. **Detalhes Ricos:** Executar uma consulta direta via PrimaryKey para trazer as aplicações em HTML, NCM, códigos originais e fotos.
+> **Cópia de segurança do legado WMW:** A implementação anterior (WMW com handshake `loginAcessoPublico` + `JSESSIONID`) está preservada intacta em `backend/app/providers/jahu_provider_wmw_legacy.py` caso seja necessário consultar ou reverter.
 
 ---
 
-## 2. Técnicas Avançadas Implementadas
+## 1. Visão Geral da Nova Plataforma (`b2b2.jahu.com.br`)
+A nova loja virtual da Jahu opera em **Next.js App Router com SSR (Server-Side Rendering)** sobre a plataforma Zydon. Todo o catálogo de produtos é **100% público** (não exige login, senha, cookies de sessão ou handshake). Apenas preços ficam restritos a clientes autenticados.
 
-### A. Autenticação e Handshake de Sessão
-Para evitar bloqueios de segurança e requisições recusadas, a classe de busca deve primeiro obter uma sessão pública válida.
-* **Endpoint:** `https://b2b.jahu.com.br/server/public/service/auth/loginAcessoPublico`
-* **Método:** `POST`
-* **Payload Mínimo:**
-  ```json
-  {
-    "host": "https://b2b.jahu.com.br",
-    "usuario": {
-      "cdSistema": 50,
-      "flAtivo": "S"
-    }
-  }
-  ```
-* **Resposta:** Retorna um JSON contendo `sessionId`, `empresa.cdEmpresa`, `cliente.cdCliente` e `cliente.cdGrupoCliente`. O cookie `JSESSIONID` é atribuído automaticamente na resposta HTTP e deve ser persistido no cliente HTTP (`httpx.AsyncClient`).
-* **Regra Crítica (Parâmetros Dinâmicos):** Nunca deixe `cdEmpresa`, `cdClienteFilter` ou `cdGrupoClienteFilter` hardcoded (fixos) nas requisições subsequentes (`findAllByExampleByPages`, `findProdutoByPrimaryKey`, URLs de fotos). A Jahu pode alterar a empresa/grupo padrão do acesso público (ex: de `2`/`201` para `1`/`101`); se os valores divergirem da sessão, `findProdutoByPrimaryKey` retorna `200 OK` com corpo vazio (`0 bytes`). Extraia sempre do retorno do `loginAcessoPublico` e passe `cdDepartamento` e `cdCategoria` a partir de `produtoCategoriaList[0]` do item encontrado.
+### Fluxo Discovery-Hydration:
+1. **Discovery (`GET /busca?q=<termo>`):** Retorna HTML SSR contendo os dados estruturados da busca no payload Next.js Flight (`self.__next_f.push([1, "..."])`), sob o marcador `"productsResponse":{"items":[...]}`.
+   - A busca da Zydon já indexa `sku`, `attributes.BUSCA_CONVERSAO`, `attributes.REFERENCIA`, `attributes.REFFORNBUSCA`, `attributes.APELIDO`, `attributes.SINONIMO` e `long_description`.
+   - Aceita códigos com ou sem hífen (ex: `752087` e `75208-7`), códigos de marcas distribuídas (ex: `LT70139` Axios) e códigos originais OEM (ex: `90530731`).
+2. **Hydration (`GET /produto/<sku>`):** Retorna HTML SSR contendo o objeto completo sob o marcador `{"product":{"id":...},"similarProducts":[...]}` e o chunk RSC do `long_description`.
 
 ---
 
-### B. Galeria Concorrente Inteligente (Filtragem por Content-Type)
-* **O Desafio:** A API de fotos da WMW aceita parâmetros de carrossel de index 1 a 6. Contudo, ela retorna status HTTP `200 OK` mesmo para imagens inexistentes (placeholders com texto "Sem Foto").
-* **A Solução:** Realizar requisições simultâneas leves concorrentes usando `asyncio.gather` para os 6 possíveis slots e diferenciar a imagem real do placeholder pelo cabeçalho `Content-Type` retornado pelo servidor:
-  * **Imagem Real (jpeg):** `Content-Type: image/jpeg;charset=utf-8` (Manter e incluir na galeria)
-  * **Placeholder (png):** `Content-Type: image/png;charset=utf-8` (Descartar silenciosamente)
+## 2. Técnicas Essenciais Implementadas
 
----
+### A. Parse Seguro de Chunks Next.js Flight (RSC)
+* **O Desafio:** Na página `/produto/<sku>`, o `long_description` do produto principal e o de cada item em `similarProducts` são armazenados como referências RSC (`"$62"`, `"$63"`, `"$64"`, etc.) em chunks `<hex_id>:T<hex_byte_len>,<conteudo>`. Se o HTML inteiro for varrido por regex sem resolver a referência exata, aplicações e códigos originais dos similares se misturam ao produto principal.
+* **A Solução:** Mapear cada chunk `<hex_id>:T<hex_byte_len>,` usando contagem exata em **bytes UTF-8** para um dicionário `{"$<hex_id>": "<conteudo>"}` e resolver exclusivamente `product["long_description"]`.
 
-### C. Busca de Similares por Crossover (Ícone de Raio) e Aba Conversão (`AD_CONVERSAO`)
-* **O Desafio:** Os similares da própria marca no catálogo Jahu não são listados no payload do produto detalhado, e o OpenSearch da busca faz correspondência aproximada (fuzzy). Além disso, conversões de concorrentes ficam em HTML no campo dinâmico `AD_CONVERSAO`.
-* **A Solução:**
-  * Na busca inicial e no crossover, validar que o termo normalizado (`re.sub(r'[^A-Z0-9]', '', ...)`) realmente consta em `cdProduto` ou `infoBusca` para evitar falsos positivos do OpenSearch.
-  * Extrair o código original do fabricante (`AD_CODORIG`) do detalhe do produto e, em segundo plano, disparar uma nova requisição de busca paginada (`findAllByExampleByPages`) usando o código original como palavra-chave, injetando os SKUs válidos com o prefixo `JAHU: SKU_SIMILAR`.
-  * **Marcas distribuídas pelo B2B Jahu (ex: AXIOS, WEGA):** quando um produto distribuído possui `marca.dsMarca` diferente de `JAHU` e código do fabricante na 4ª coluna do `infoBusca` (separado por `|`) ou em `AD_REFFORN`, injetar também `MARCA_REAL: COD_FABRICANTE` (ex: `AXIOS: LT70139`), tanto nos similares do crossover quanto no próprio item buscado. Além disso, no item principal de marca terceira, definir `"codigo"` com `AD_REFFORN` (`LT70139`) e incluir o `cdProduto` interno (`464409`) na lista `JAHU:`.
-  * Parsear a tabela HTML `camposDinamicos.AD_CONVERSAO` (`<TR><TD>FORNECEDOR</TD><TD>COD.FORN</TD></TR>`) e injetar cada linha como `FORNECEDOR: COD.FORN` nas referências cruzadas.
-  * Isso faz com que o frontend identifique as equivalências e ative a funcionalidade nativa do **raio de similares**.
+### B. Filtro Anti-Fuzzy na Busca
+* **O Desafio:** O motor de busca da Zydon usa `fuzziness: AUTO` e retorna dezenas de itens aproximados mesmo quando o código não existe.
+* **A Solução:** Priorizar correspondência exata normalizada (`re.sub(r'[^A-Z0-9]', '', ...)`) em `sku` e nos campos `display_fields` (`Cód. `, `Cód. Jahu`). Como prioridade secundária, validar presença do termo limpo no `long_description` resolvido (tabelas de Número Original ou Conversão).
 
----
+### C. Galeria de Imagens Pública (Zydon Files)
+* O array `product["images"]` já lista apenas as fotos reais do produto (sem placeholders), com URLs públicas diretas:
+  `https://portal.zydon.com.br/api/files/<UUID>/content?ingress=b2b2.jahu.com.br` (`200 OK`, `image/jpeg`).
+* **Atenção:** A URL `https://api.zydon.com.br/api/sales/products/<sku>/image` sem assinatura (`sig`) retorna `401 Unauthorized`; sempre preferir `resource_file_url` de `product["images"]`.
 
-### D. Pré-Parser de Motorização e Versão
-* **O Desafio:** Na tabela HTML de aplicações (`AD_DSAPLICACAO`), a coluna `MODELO` traz dados mistos (versões como `G1 TODOS` e motores como `1.4 8V`). Se a motorização não for extraída antes de enviar os dados para a normalização central do `BaseProvider`, o motor será limpo e descartado da versão, gerando colunas de motor em branco (`---`).
-* **A Solução:** Executar o pré-parser de motorização na string de modelo raw antes de chamar o formatador central:
-  ```python
-  motor_extraido, config_extraida, versao_limpa = normalization_service.extrair_motorizacao(modelo_raw)
-  ```
-  Isso garante que motores e configurações sejam devidamente identificados e mapeados para as chaves `"motor"` e `"configuracao_motor"`, enquanto a versão limpa preenche o campo `"versao"`.
+### D. Extração das 3 Tabelas HTML do `long_description`
+O `long_description` resolvido traz blocos `<div ...>TÍTULO</div><table ...>...</table>` padronizados:
+1. **`Aplicações`:** `Montadora` | `Veículo` | `Modelo` | `Início` | `Término`
+   - Limpar traços placeholders (`"-"`) para string vazia.
+   - Aplicar `normalization_service.extrair_motorizacao(modelo_raw)` antes de chamar `self.formatar_resultado(...)`.
+2. **`Número Original`:** `Seq` | `Código Original` | `Dt. Alteração` (combinado com `display_fields["Cód. Original"]` e prefixado como `ORIGINAL: <cod>`).
+3. **`Conversão`:** `Seq` | `Fornecedor` | `Cód. Fornecedor` (formatado como `<FORNECEDOR>: <COD>`).
 
----
-
-### E. Regra Crítica de Prefixos de Referência (Clipboard & Topo)
-* **Regra do Frontend:** O frontend (`clipboard.ts` e componente de caixa de originais do topo) descarta silenciosamente qualquer referência cruzada que não possua um prefixo de identificação (ex: `MARCA: CODIGO` ou `ORIGINAL: CODIGO`).
-* **Padrão de Formatação:**
-  * O backend deve sempre formatar códigos originais cru com o prefixo `ORIGINAL: ` (ex: `ORIGINAL: 90354836`).
-  * Ao fazer isso, o serviço de normalização central (`padronizar_referencias`) traduzirá inteligentemente o prefixo `ORIGINAL` para a marca da montadora proprietária (ex: `CHEVROLET: 90354836`), mantendo a compatibilidade total com o clipboard e a caixa superior da tela.
-
----
-
-## 3. Template de Provedor WMW Base (Didático)
-Você pode utilizar a estrutura abaixo como ponto de partida para qualquer catálogo futuro baseado na mesma plataforma e-commerce (WMW):
-
-```python
-# Exemplo estrutural e didático de conexão WMW
-import httpx
-import asyncio
-from app.providers.base_provider import BaseProvider
-from app.services.normalization_service import normalization_service
-
-class ExemploWmwProvider(BaseProvider):
-    async def buscar(self, termo: str):
-        async with httpx.AsyncClient(verify=False, timeout=30.0) as client:
-            # 1. Handshake de sessão pública
-            resp_login = await client.post("URL_LOGIN", json=PAYLOAD_LOGIN)
-            session_id = resp_login.json().get("sessionId")
-            
-            # 2. Busca paginada por termo
-            resp_search = await client.post("URL_BUSCA", json=payload_busca_com_session)
-            
-            # 3. Detalhes ricos (PrimaryKey)
-            resp_det = await client.post("URL_DETALHES", json=payload_det_com_session)
-            
-            # 4. Extração e normalização
-            # (Aplicar Galeria Concorrente, Crossover de Similares e Pré-Parser de Motorização)
-            ...
-```
+### E. Similares Nativos (`similarProducts`) e Marcas Distribuídas
+* O campo `similarProducts` da página `/produto/<sku>` já entrega os equivalentes diretos da Jahu (ativando o **raio de similares** no frontend sem precisar de requisições extras de crossover).
+* Para marcas distribuídas pela Jahu (ex: `AXIOS`, `URBA`, `VALCLEI`, `WEGA`) onde `brand != "JAHU"` e há `Cód. Fabricante` (ex: `LT70139`):
+  - Definir `"codigo"` com o `Cód. Fabricante` (`LT70139`).
+  - Incluir `JAHU: <sku>` (ex: `JAHU: 464409`) e `<MARCA>: <Cód. Fabricante>` nas referências cruzadas.
